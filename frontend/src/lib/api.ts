@@ -1,4 +1,5 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
 export interface AuthResponse {
   id: string;
@@ -33,16 +34,14 @@ async function request<T>(
   options: RequestInit = {},
   authenticated = false
 ): Promise<T> {
-  if (!API_URL) {
-    throw new Error("Backend API URL is not configured.");
-  }
-
   const token = authenticated ? getToken() : null;
 
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(options.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
@@ -60,6 +59,8 @@ async function request<T>(
 
   return data as T;
 }
+
+// AUTHENTICATION
 
 export function registerUser(
   fullName: string,
@@ -80,10 +81,14 @@ export function loginUser(email: string, password: string) {
 }
 
 export function getCurrentUser() {
-  return request<UserResponse>("/api/auth/me", {
-    method: "GET",
-  }, true);
+  return request<UserResponse>(
+    "/api/auth/me",
+    { method: "GET" },
+    true
+  );
 }
+
+// DOCUMENT UPLOAD
 
 export interface DocumentUploadData {
   title: string;
@@ -131,12 +136,17 @@ export async function uploadDocument(
 
   if (!response.ok) {
     throw new Error(
-      data?.message || data?.error || "Document upload failed."
+      data?.message ||
+      data?.error ||
+      "Document upload failed."
     );
   }
 
   return data;
 }
+
+// DOCUMENT TYPES
+
 export interface DocumentResponse {
   id: string;
   title: string;
@@ -144,7 +154,13 @@ export interface DocumentResponse {
   subject: string;
   semester: number;
   academicYear: string;
-  documentType: "NOTES" | "QUESTION_PAPER" | "ASSIGNMENT" | "SYLLABUS" | "BOOK" | "OTHER";
+  documentType:
+    | "NOTES"
+    | "QUESTION_PAPER"
+    | "ASSIGNMENT"
+    | "SYLLABUS"
+    | "BOOK"
+    | "OTHER";
   visibility: "PUBLIC" | "PRIVATE";
   originalFileName: string;
   fileSize: number;
@@ -161,10 +177,12 @@ export interface PageResponse<T> {
   size: number;
 }
 
+// PUBLIC DOCUMENTS
+
 export function getPublicDocuments(
-  page=0,
-  size=20,
-  query=""
+  page = 0,
+  size = 20,
+  query = ""
 ) {
   const params = new URLSearchParams({
     page: String(page),
@@ -181,49 +199,79 @@ export function getPublicDocuments(
   );
 }
 
-export function getMyDocuments(page=0, size=20) {
+// MY DOCUMENTS
+
+export function getMyDocuments(
+  page = 0,
+  size = 20
+) {
+  const params = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+    sort: "createdAt,desc",
+  });
+
   return request<PageResponse<DocumentResponse>>(
-    `/api/documents/my?page=${page}&size=${size}`,
+    `/api/documents/my?${params.toString()}`,
     {},
     true
   );
 }
 
+// DOCUMENT PREVIEW AND DOWNLOAD
 
 export async function getDocumentFile(
   id: string,
   action: "preview" | "download"
 ): Promise<Blob> {
-  if (!API_URL) throw new Error("Backend API URL is not configured.");
-
   const token = getToken();
 
   const response = await fetch(
     `${API_URL}/api/documents/${id}/${action}`,
     {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: token
+        ? { Authorization: `Bearer ${token}` }
+        : {},
     }
   );
 
   if (!response.ok) {
-    throw new Error(`Unable to ${action} PDF (${response.status}).`);
+    throw new Error(
+      `Unable to ${action} PDF (${response.status}).`
+    );
   }
 
   return response.blob();
 }
 
-export async function deleteDocument(id: string): Promise<void> {
-  if (!API_URL) throw new Error("Backend API URL is not configured.");
+// DELETE DOCUMENT
 
+export async function deleteDocument(
+  id: string
+): Promise<void> {
   const token = getToken();
 
-  const response = await fetch(`${API_URL}/api/documents/${id}`, {
-    method: "DELETE",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  if (!token) {
+    throw new Error("Please log in to delete documents.");
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/documents/${id}`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
 
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error(data?.message || data?.error || "Unable to delete document.");
+
+    throw new Error(
+      data?.message ||
+      data?.error ||
+      "Unable to delete document."
+    );
   }
 }
